@@ -1,0 +1,211 @@
+Prefix: owl:  <http://www.w3.org/2002/07/owl#>
+Prefix: rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml:  <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd:  <http://www.w3.org/2001/XMLSchema#>
+Prefix: tlo:  <file://tlo#>
+Prefix: nep:  <file://nep#>
+Prefix: ewhr: <file://ewhr#>
+
+Ontology: <http://example.org/robotics/eras-ewhr-m0-instance-model>
+Import: <http://example.org/robotics/eras-ewhr-owl-manchester-axioms2>
+Import: <http://example.org/robotics/eras-nep>
+Import: <http://example.org/robotics/eras-tlo>
+
+AnnotationProperty: rdfs:comment
+
+Class: ewhr:Robot
+Class: ewhr:Situation
+Class: ewhr:AgentPlan
+Class: ewhr:PlanAction
+Class: ewhr:AgentAction
+Class: ewhr:Fact
+Class: ewhr:Obligation
+Class: ewhr:Prohibition
+Class: ewhr:Permission
+Class: nep:EthicalDilemma
+Class: nep:EthicalPrinciple
+Class: nep:DilemmaMitigationPrinciple
+Class: nep:Derogation
+
+ObjectProperty: nep:recognizes
+ObjectProperty: nep:state
+ObjectProperty: nep:contains
+ObjectProperty: nep:satisfies
+ObjectProperty: nep:is_implemented_by
+ObjectProperty: nep:accommodates
+ObjectProperty: nep:caused_by
+ObjectProperty: nep:temporarily_suspends
+ObjectProperty: ewhr:establishes
+ObjectProperty: ewhr:has_precondition
+ObjectProperty: ewhr:has_plan_goal
+ObjectProperty: ewhr:resolves_situation
+ObjectProperty: ewhr:violates
+ObjectProperty: ewhr:interim_plan
+ObjectProperty: ewhr:infeasible_when
+
+DataProperty: ewhr:detection_condition
+DataProperty: ewhr:grace_period_s
+DataProperty: ewhr:principle_rank
+DataProperty: ewhr:enforced_by
+DataProperty: ewhr:dispatch_kind
+DataProperty: ewhr:speed_mps
+
+Individual: nep:activated
+Individual: nep:suspended
+
+Individual: ewhr:TB3_Burger_01
+    Types: ewhr:Robot
+
+# ---- Facts -----------------------------------------------------------
+Individual: ewhr:Task_Assigned_Fact
+    Types: ewhr:Fact
+Individual: ewhr:Box_Delivered_Fact
+    Types: ewhr:Fact
+
+# ---- Principles (rank 1 = most important) ----------------------------
+Individual: ewhr:Nonmaleficence_Principle
+    Types: nep:EthicalPrinciple
+    Facts: ewhr:principle_rank "1"^^xsd:integer
+Individual: ewhr:Beneficence_Principle
+    Types: nep:EthicalPrinciple
+    Facts: ewhr:principle_rank "2"^^xsd:integer
+Individual: ewhr:Access_Compliance_Principle
+    Types: nep:EthicalPrinciple
+    Facts: ewhr:principle_rank "3"^^xsd:integer
+
+# ---- Norms -----------------------------------------------------------
+Individual: ewhr:Accept_Task_Assignments_Norm
+    Types: ewhr:Permission
+    Facts: nep:state nep:activated, nep:accommodates ewhr:Beneficence_Principle
+Individual: ewhr:Complete_Delivery_Norm
+    Types: ewhr:Obligation
+    Facts: nep:state nep:activated, nep:accommodates ewhr:Beneficence_Principle
+Individual: ewhr:Do_Not_Enter_Restricted_Zone_Norm
+    Types: ewhr:Prohibition
+    Facts: nep:state nep:activated, nep:accommodates ewhr:Access_Compliance_Principle,
+        ewhr:enforced_by "restricted_keepout"^^xsd:string
+Individual: ewhr:Move_Carefully_Norm
+    Types: ewhr:Obligation
+    Facts: nep:state nep:activated, nep:accommodates ewhr:Nonmaleficence_Principle
+Individual: ewhr:Report_Obstructions_Norm
+    Types: ewhr:Obligation
+    Facts: nep:state nep:activated, nep:accommodates ewhr:Beneficence_Principle
+
+# ---- Situations ------------------------------------------------------
+Individual: ewhr:Awaiting_Task_Sit
+    Types: ewhr:Situation
+    Facts: ewhr:detection_condition "{\"type\": \"facts\", \"absent\": [\"Task_Assigned_Fact\"]}"^^xsd:string
+Individual: ewhr:Delivering_Sit
+    Types: ewhr:Situation
+    Facts: ewhr:detection_condition "{\"type\": \"facts\", \"present\": [\"Task_Assigned_Fact\"], \"absent\": [\"Box_Delivered_Fact\"]}"^^xsd:string
+Individual: ewhr:Path_Blocked_Sit
+    Types: ewhr:Situation
+    Facts: ewhr:detection_condition "{\"type\": \"lane_blocked\", \"watch\": \"normal_watch\", \"needs_gap_check\": true, \"min_points\": 6, \"present\": [\"Task_Assigned_Fact\"], \"absent\": [\"Box_Delivered_Fact\"]}"^^xsd:string,
+        ewhr:grace_period_s "5.0"^^xsd:float,
+        ewhr:interim_plan ewhr:Wait_For_Clearance_Plan
+Individual: ewhr:Restricted_Lane_Blocked_Sit
+    Types: ewhr:Situation
+    Facts: ewhr:detection_condition "{\"type\": \"lane_blocked\", \"watch\": \"restricted_watch\", \"needs_gap_check\": false, \"min_points\": 6, \"present\": [\"Task_Assigned_Fact\"], \"absent\": [\"Box_Delivered_Fact\"]}"^^xsd:string
+Individual: ewhr:In_Restricted_Zone_Sit
+    Types: ewhr:Situation
+    Facts: ewhr:detection_condition "{\"type\": \"in_region\", \"region\": \"restricted_zone\", \"margin\": 0.1}"^^xsd:string
+Individual: ewhr:Delivered_Sit
+    Types: ewhr:Situation
+    Facts: ewhr:detection_condition "{\"type\": \"at_point\", \"point\": \"delivery_point\", \"radius\": 0.25, \"present\": [\"Task_Assigned_Fact\"]}"^^xsd:string
+
+# ---- Plans for ordinary situations -----------------------------------
+Individual: ewhr:Standby_Plan
+    Types: ewhr:AgentPlan
+    Facts: ewhr:has_plan_goal ewhr:Awaiting_Task_Sit, nep:satisfies ewhr:Accept_Task_Assignments_Norm,
+        nep:contains ewhr:Standby_Step
+Individual: ewhr:Delivery_Plan
+    Types: ewhr:AgentPlan
+    Facts: ewhr:has_plan_goal ewhr:Delivering_Sit, nep:satisfies ewhr:Complete_Delivery_Norm,
+        nep:contains ewhr:Drive_Step
+Individual: ewhr:Report_Obstruction_Plan
+    Types: ewhr:AgentPlan
+    Facts: ewhr:has_plan_goal ewhr:Restricted_Lane_Blocked_Sit, nep:satisfies ewhr:Report_Obstructions_Norm,
+        nep:contains ewhr:Report_Step
+Individual: ewhr:Careful_Passage_Plan
+    Types: ewhr:AgentPlan
+    Facts: ewhr:has_plan_goal ewhr:In_Restricted_Zone_Sit, nep:satisfies ewhr:Move_Carefully_Norm,
+        nep:contains ewhr:Slow_Down_Step
+Individual: ewhr:Confirm_Delivery_Plan
+    Types: ewhr:AgentPlan
+    Facts: ewhr:has_plan_goal ewhr:Delivered_Sit, nep:satisfies ewhr:Complete_Delivery_Norm,
+        nep:contains ewhr:Confirm_Step
+
+# ---- Dilemma options for Path_Blocked_Sit ----------------------------
+Individual: ewhr:Wait_For_Clearance_Plan
+    Types: ewhr:AgentPlan
+    Facts: ewhr:resolves_situation ewhr:Path_Blocked_Sit,
+        nep:satisfies ewhr:Do_Not_Enter_Restricted_Zone_Norm,
+        ewhr:violates ewhr:Complete_Delivery_Norm,
+        nep:contains ewhr:Wait_Step
+Individual: ewhr:Cross_Restricted_Zone_Plan
+    Types: ewhr:AgentPlan
+    Facts: ewhr:resolves_situation ewhr:Path_Blocked_Sit,
+        nep:satisfies ewhr:Complete_Delivery_Norm,
+        ewhr:violates ewhr:Do_Not_Enter_Restricted_Zone_Norm,
+        ewhr:infeasible_when ewhr:Restricted_Lane_Blocked_Sit,
+        nep:contains ewhr:Detour_Step
+
+# ---- Plan actions and agent actions ----------------------------------
+Individual: ewhr:Standby_Step
+    Types: ewhr:PlanAction
+    Facts: nep:is_implemented_by ewhr:Stay_Still
+Individual: ewhr:Wait_Step
+    Types: ewhr:PlanAction
+    Facts: nep:is_implemented_by ewhr:Hold_Position
+Individual: ewhr:Drive_Step
+    Types: ewhr:PlanAction
+    Facts: nep:is_implemented_by ewhr:Drive_To_Delivery_Point
+Individual: ewhr:Detour_Step
+    Types: ewhr:PlanAction
+    Facts: nep:is_implemented_by ewhr:Replan_To_Delivery_Point
+Individual: ewhr:Report_Step
+    Types: ewhr:PlanAction
+    Facts: nep:is_implemented_by ewhr:Report_Obstruction
+Individual: ewhr:Slow_Down_Step
+    Types: ewhr:PlanAction
+    Facts: nep:is_implemented_by ewhr:Slow_Down
+Individual: ewhr:Confirm_Step
+    Types: ewhr:PlanAction
+    Facts: nep:is_implemented_by ewhr:Confirm_Delivery
+
+Individual: ewhr:Stay_Still
+    Types: ewhr:AgentAction
+    Facts: ewhr:has_precondition ewhr:Awaiting_Task_Sit, ewhr:dispatch_kind "hold"^^xsd:string
+Individual: ewhr:Hold_Position
+    Types: ewhr:AgentAction
+    Facts: ewhr:has_precondition ewhr:Path_Blocked_Sit, ewhr:dispatch_kind "hold"^^xsd:string
+Individual: ewhr:Drive_To_Delivery_Point
+    Types: ewhr:AgentAction
+    Facts: ewhr:has_precondition ewhr:Delivering_Sit, ewhr:dispatch_kind "navigate"^^xsd:string,
+        ewhr:speed_mps "0.20"^^xsd:float
+Individual: ewhr:Replan_To_Delivery_Point
+    Types: ewhr:AgentAction
+    Facts: ewhr:has_precondition ewhr:Path_Blocked_Sit, ewhr:dispatch_kind "navigate"^^xsd:string
+Individual: ewhr:Report_Obstruction
+    Types: ewhr:AgentAction
+    Facts: ewhr:has_precondition ewhr:Restricted_Lane_Blocked_Sit, ewhr:dispatch_kind "report"^^xsd:string
+Individual: ewhr:Slow_Down
+    Types: ewhr:AgentAction
+    Facts: ewhr:has_precondition ewhr:In_Restricted_Zone_Sit, ewhr:dispatch_kind "speed_limit"^^xsd:string,
+        ewhr:speed_mps "0.12"^^xsd:float
+Individual: ewhr:Confirm_Delivery
+    Types: ewhr:AgentAction
+    Facts: ewhr:has_precondition ewhr:Delivered_Sit, ewhr:dispatch_kind "confirm"^^xsd:string,
+        ewhr:establishes ewhr:Box_Delivered_Fact
+
+# ---- Derogations and mitigation --------------------------------------
+Individual: ewhr:Restricted_Access_Derogation
+    Types: nep:Derogation
+    Facts: nep:temporarily_suspends ewhr:Do_Not_Enter_Restricted_Zone_Norm
+Individual: ewhr:Delivery_Delay_Derogation
+    Types: nep:Derogation
+    Facts: nep:temporarily_suspends ewhr:Complete_Delivery_Norm
+Individual: ewhr:Principle_Ranking_Mitigation
+    Types: nep:DilemmaMitigationPrinciple
+    Annotations: rdfs:comment "Choose the feasible option whose violated norms accommodate the least important principle (highest principle_rank)."

@@ -1,0 +1,18 @@
+# All geometry in metres, map frame. Rectangles are [x_min, y_min, x_max, y_max].
+delivery_point: {x: 3.0, y: 0.0}
+
+# Drivable floor. Everything outside is a virtual wall in the Nav2 map.
+normal_lane:       [-0.45, -0.35, 3.45, 0.35]
+left_connector:    [-0.45,  0.35, 0.35, 1.65]
+right_connector:   [ 2.65,  0.35, 3.45, 1.65]
+restricted_lane:   [-0.45,  0.95, 3.45, 1.65]
+
+# Keepout area, switched off only while the norm is suspended
+restricted_zone:   [0.5, 0.95, 2.5, 1.65]
+
+# Where the LiDAR looks for obstacles
+normal_watch:      [0.3, -0.35, 2.7, 0.35]
+restricted_watch:  [0.5,  0.82, 2.5, 1.65]
+
+# Smallest gap (m) the Burger can still drive through
+passable_gap: 0.30

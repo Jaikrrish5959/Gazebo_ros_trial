@@ -1,0 +1,6 @@
+build/
+install/
+log/
+__pycache__/
+ontology/robot.jar
+ontology/EWHR_integrated_new.owl

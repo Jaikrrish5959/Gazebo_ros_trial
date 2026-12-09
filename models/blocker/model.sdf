@@ -1,0 +1,11 @@
+<?xml version="1.0" ?>
+<sdf version="1.8">
+  <model name="blocker">
+    <static>true</static>
+    <link name="link">
+      <collision name="c"><geometry><box><size>0.2 0.8 0.35</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.2 0.8 0.35</size></box></geometry>
+        <material><ambient>0.6 0.4 0.15 1</ambient><diffuse>0.6 0.4 0.15 1</diffuse></material></visual>
+    </link>
+  </model>
+</sdf>
