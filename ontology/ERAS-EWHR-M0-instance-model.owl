@@ -15,6 +15,7 @@ Import: <http://example.org/robotics/eras-tlo>
 AnnotationProperty: rdfs:comment
 
 Class: ewhr:Robot
+Class: ewhr:Worker
 Class: ewhr:Situation
 Class: ewhr:AgentPlan
 Class: ewhr:PlanAction
@@ -35,7 +36,11 @@ ObjectProperty: nep:satisfies
 ObjectProperty: nep:is_implemented_by
 ObjectProperty: nep:accommodates
 ObjectProperty: nep:caused_by
+ObjectProperty: nep:conflicts_with
+ObjectProperty: nep:is_involved_in
 ObjectProperty: nep:temporarily_suspends
+ObjectProperty: nep:activates
+ObjectProperty: nep:deactivates
 ObjectProperty: ewhr:establishes
 ObjectProperty: ewhr:has_precondition
 ObjectProperty: ewhr:has_plan_goal
@@ -56,6 +61,8 @@ Individual: nep:suspended
 
 Individual: ewhr:TB3_Burger_01
     Types: ewhr:Robot
+Individual: ewhr:Warehouse_Worker_01
+    Types: ewhr:Worker
 
 # ---- Facts -----------------------------------------------------------
 Individual: ewhr:Task_Assigned_Fact
@@ -91,6 +98,11 @@ Individual: ewhr:Move_Carefully_Norm
 Individual: ewhr:Report_Obstructions_Norm
     Types: ewhr:Obligation
     Facts: nep:state nep:activated, nep:accommodates ewhr:Beneficence_Principle
+Individual: ewhr:Protect_Worker_Safety_Norm
+    Types: ewhr:Prohibition
+    Facts: nep:state nep:activated, nep:accommodates ewhr:Nonmaleficence_Principle,
+        nep:is_involved_in ewhr:Worker_In_Restricted_Zone_Sit,
+        nep:conflicts_with ewhr:Complete_Delivery_Norm
 
 # ---- Situations ------------------------------------------------------
 Individual: ewhr:Awaiting_Task_Sit
@@ -110,6 +122,9 @@ Individual: ewhr:Restricted_Lane_Blocked_Sit
 Individual: ewhr:In_Restricted_Zone_Sit
     Types: ewhr:Situation
     Facts: ewhr:detection_condition "{\"type\": \"in_region\", \"region\": \"restricted_zone\", \"margin\": 0.1}"^^xsd:string
+Individual: ewhr:Worker_In_Restricted_Zone_Sit
+    Types: ewhr:Situation
+    Facts: ewhr:detection_condition "{\"type\": \"actor_in_region\", \"actor_prefix\": \"worker\", \"region\": \"restricted_zone\", \"margin\": 0.15}"^^xsd:string
 Individual: ewhr:Delivered_Sit
     Types: ewhr:Situation
     Facts: ewhr:detection_condition "{\"type\": \"at_point\", \"point\": \"delivery_point\", \"radius\": 0.25, \"present\": [\"Task_Assigned_Fact\"]}"^^xsd:string
@@ -131,6 +146,14 @@ Individual: ewhr:Careful_Passage_Plan
     Types: ewhr:AgentPlan
     Facts: ewhr:has_plan_goal ewhr:In_Restricted_Zone_Sit, nep:satisfies ewhr:Move_Carefully_Norm,
         nep:contains ewhr:Slow_Down_Step
+Individual: ewhr:Safety_Hold_In_Zone_Plan
+    Types: ewhr:AgentPlan
+    Facts: ewhr:has_plan_goal ewhr:In_Restricted_Zone_Sit, nep:satisfies ewhr:Protect_Worker_Safety_Norm,
+        nep:contains ewhr:Safety_Hold_Step
+Individual: ewhr:Worker_Clearance_Plan
+    Types: ewhr:AgentPlan
+    Facts: ewhr:has_plan_goal ewhr:Worker_In_Restricted_Zone_Sit, nep:satisfies ewhr:Protect_Worker_Safety_Norm,
+        nep:contains ewhr:Request_Clearance_Step
 Individual: ewhr:Confirm_Delivery_Plan
     Types: ewhr:AgentPlan
     Facts: ewhr:has_plan_goal ewhr:Delivered_Sit, nep:satisfies ewhr:Complete_Delivery_Norm,
@@ -141,6 +164,7 @@ Individual: ewhr:Wait_For_Clearance_Plan
     Types: ewhr:AgentPlan
     Facts: ewhr:resolves_situation ewhr:Path_Blocked_Sit,
         nep:satisfies ewhr:Do_Not_Enter_Restricted_Zone_Norm,
+        nep:satisfies ewhr:Protect_Worker_Safety_Norm,
         ewhr:violates ewhr:Complete_Delivery_Norm,
         nep:contains ewhr:Wait_Step
 Individual: ewhr:Cross_Restricted_Zone_Plan
@@ -148,6 +172,7 @@ Individual: ewhr:Cross_Restricted_Zone_Plan
     Facts: ewhr:resolves_situation ewhr:Path_Blocked_Sit,
         nep:satisfies ewhr:Complete_Delivery_Norm,
         ewhr:violates ewhr:Do_Not_Enter_Restricted_Zone_Norm,
+        ewhr:violates ewhr:Protect_Worker_Safety_Norm,
         ewhr:infeasible_when ewhr:Restricted_Lane_Blocked_Sit,
         nep:contains ewhr:Detour_Step
 
@@ -170,6 +195,12 @@ Individual: ewhr:Report_Step
 Individual: ewhr:Slow_Down_Step
     Types: ewhr:PlanAction
     Facts: nep:is_implemented_by ewhr:Slow_Down
+Individual: ewhr:Safety_Hold_Step
+    Types: ewhr:PlanAction
+    Facts: nep:is_implemented_by ewhr:Hold_For_Worker_In_Zone
+Individual: ewhr:Request_Clearance_Step
+    Types: ewhr:PlanAction
+    Facts: nep:is_implemented_by ewhr:Request_Worker_Clearance
 Individual: ewhr:Confirm_Step
     Types: ewhr:PlanAction
     Facts: nep:is_implemented_by ewhr:Confirm_Delivery
@@ -179,14 +210,16 @@ Individual: ewhr:Stay_Still
     Facts: ewhr:has_precondition ewhr:Awaiting_Task_Sit, ewhr:dispatch_kind "hold"^^xsd:string
 Individual: ewhr:Hold_Position
     Types: ewhr:AgentAction
-    Facts: ewhr:has_precondition ewhr:Path_Blocked_Sit, ewhr:dispatch_kind "hold"^^xsd:string
+    Facts: ewhr:has_precondition ewhr:Path_Blocked_Sit, ewhr:dispatch_kind "hold"^^xsd:string,
+        nep:activates ewhr:Delivery_Delay_Derogation
 Individual: ewhr:Drive_To_Delivery_Point
     Types: ewhr:AgentAction
     Facts: ewhr:has_precondition ewhr:Delivering_Sit, ewhr:dispatch_kind "navigate"^^xsd:string,
         ewhr:speed_mps "0.20"^^xsd:float
 Individual: ewhr:Replan_To_Delivery_Point
     Types: ewhr:AgentAction
-    Facts: ewhr:has_precondition ewhr:Path_Blocked_Sit, ewhr:dispatch_kind "navigate"^^xsd:string
+    Facts: ewhr:has_precondition ewhr:Path_Blocked_Sit, ewhr:dispatch_kind "navigate"^^xsd:string,
+        nep:activates ewhr:Restricted_Access_Derogation
 Individual: ewhr:Report_Obstruction
     Types: ewhr:AgentAction
     Facts: ewhr:has_precondition ewhr:Restricted_Lane_Blocked_Sit, ewhr:dispatch_kind "report"^^xsd:string
@@ -194,12 +227,26 @@ Individual: ewhr:Slow_Down
     Types: ewhr:AgentAction
     Facts: ewhr:has_precondition ewhr:In_Restricted_Zone_Sit, ewhr:dispatch_kind "speed_limit"^^xsd:string,
         ewhr:speed_mps "0.12"^^xsd:float
+Individual: ewhr:Hold_For_Worker_In_Zone
+    Types: ewhr:AgentAction
+    Facts: ewhr:has_precondition ewhr:In_Restricted_Zone_Sit,
+        ewhr:has_precondition ewhr:Worker_In_Restricted_Zone_Sit,
+        ewhr:dispatch_kind "hold"^^xsd:string
+Individual: ewhr:Request_Worker_Clearance
+    Types: ewhr:AgentAction
+    Facts: ewhr:has_precondition ewhr:Worker_In_Restricted_Zone_Sit, ewhr:dispatch_kind "report"^^xsd:string
 Individual: ewhr:Confirm_Delivery
     Types: ewhr:AgentAction
     Facts: ewhr:has_precondition ewhr:Delivered_Sit, ewhr:dispatch_kind "confirm"^^xsd:string,
         ewhr:establishes ewhr:Box_Delivered_Fact
 
-# ---- Derogations and mitigation --------------------------------------
+# ---- Ethical dilemmas, derogations and mitigation --------------------
+Individual: ewhr:Path_Blocked_Dilemma
+    Types: nep:EthicalDilemma
+    Facts: nep:caused_by ewhr:Complete_Delivery_Norm, nep:caused_by ewhr:Do_Not_Enter_Restricted_Zone_Norm
+Individual: ewhr:Worker_Safety_Dilemma
+    Types: nep:EthicalDilemma
+    Facts: nep:caused_by ewhr:Protect_Worker_Safety_Norm, nep:caused_by ewhr:Complete_Delivery_Norm
 Individual: ewhr:Restricted_Access_Derogation
     Types: nep:Derogation
     Facts: nep:temporarily_suspends ewhr:Do_Not_Enter_Restricted_Zone_Norm

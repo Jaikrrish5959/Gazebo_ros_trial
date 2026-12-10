@@ -38,6 +38,7 @@ class OntologyNode(Node):
         self.keepout_applied = True     # the filter starts enabled
         self.keepout_busy = False
         self.map_ready = False
+        self._last_reports = set()
 
         self.nav = ActionClient(self, NavigateToPose, 'navigate_to_pose')
         self.keepout = self.create_client(SetBool, KEEPOUT_SERVICE)
@@ -47,6 +48,7 @@ class OntologyNode(Node):
         self.brake_pub = self.create_publisher(Twist, '/cmd_vel', 10)
         self.speed_pub = self.create_publisher(Float32, '/speed_limit', 10)
         self.state_pub = self.create_publisher(String, '/ontology_state', 10)
+        self.explanation_pub = self.create_publisher(String, '/robot_explanation', 10)
         self.create_timer(0.2, self.tick)
         self.get_logger().info('Ready. The robot stays still until `make deliver`.')
 
@@ -80,6 +82,7 @@ class OntologyNode(Node):
             'facts': sorted(self.reasoner.facts),
             'situations': self.active or [],
             'norms': self.reasoner.norm_states(),
+            'derogations': sorted(self.reasoner.suspended_by),
             'decision': self.reasoner.choice,
         })))
         if self.active is None or self.now() - self.situation_time > 1.0:
@@ -89,6 +92,11 @@ class OntologyNode(Node):
         out = self.reasoner.tick(self.active, self.now())
         for line in out['events']:
             self.get_logger().info(line)
+        reports = set(out.get('reports', []))
+        for report in sorted(reports - self._last_reports):
+            self.explanation_pub.publish(String(data=report))
+            self.get_logger().info(f'[EXPLAIN] {report}')
+        self._last_reports = reports
         if 'Box_Delivered_Fact' in out['new_facts']:
             self.get_logger().info('[TASK] ***** BOX DELIVERED *****')
         if out['speed'] is not None:

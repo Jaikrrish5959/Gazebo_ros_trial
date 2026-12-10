@@ -19,6 +19,7 @@ setup(
         (os.path.join('share', package_name, 'maps'), glob('maps/*')),
         (os.path.join('share', package_name, 'models', 'turtlebot3_burger'), glob('models/turtlebot3_burger/*')),
         (os.path.join('share', package_name, 'models', 'blocker'), glob('models/blocker/*')),
+        (os.path.join('share', package_name, 'models', 'worker'), glob('models/worker/*')),
         (os.path.join('share', package_name, 'worlds'), glob('worlds/*.world')),
         (os.path.join('share', package_name, 'ontology'), glob('ontology/*.owl')),
     ],

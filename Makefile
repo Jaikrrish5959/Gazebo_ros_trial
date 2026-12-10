@@ -1,8 +1,10 @@
 SHELL := /bin/bash
 SETUP = source /opt/ros/jazzy/setup.bash && source install/setup.bash
 BLOCK_X ?= 2.3
+WORKER_X ?= 1.1
+WORKER_Y ?= 1.3
 
-.PHONY: all build ontology sim deliver block unblock block-restricted unblock-restricted clean-sim
+.PHONY: all build ontology sim deliver block unblock block-restricted unblock-restricted spawn-worker remove-worker move-worker-out move-worker-in clean-sim
 
 all: build sim
 
@@ -41,6 +43,23 @@ block-restricted:
 
 unblock-restricted:
 	$(call remove,blocker_restricted)
+
+spawn-worker:
+	$(SETUP) && ros2 run ros_gz_sim create -world delivery -name worker \
+	  -file models/worker/model.sdf -x $(WORKER_X) -y $(WORKER_Y) -z 0.0
+
+remove-worker:
+	$(call remove,worker)
+
+move-worker-out:
+	gz service -s /world/delivery/set_pose --reqtype gz.msgs.Pose \
+	  --reptype gz.msgs.Boolean --timeout 3000 \
+	  --req 'name: "worker" position: {x: $(WORKER_X) y: 2.2 z: 0.0}'
+
+move-worker-in:
+	gz service -s /world/delivery/set_pose --reqtype gz.msgs.Pose \
+	  --reptype gz.msgs.Boolean --timeout 3000 \
+	  --req 'name: "worker" position: {x: $(WORKER_X) y: $(WORKER_Y) z: 0.0}'
 
 # Only stops the simulator, Nav2 and this package, not every python3
 clean-sim:

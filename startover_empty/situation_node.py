@@ -1,7 +1,8 @@
-"""Turns /odom, /scan and facts into the active ontology Situations (/active_situation)."""
+"""Turns /odom, /scan, Gazebo world poses and facts into active Situations (/active_situation)."""
 import json
 import math
 import os
+import time
 
 import rclpy
 import yaml
@@ -12,9 +13,19 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
 
+try:
+    from gz.msgs10.pose_v_pb2 import Pose_V
+    from gz.transport13 import Node as GzNode
+except ImportError:  # allows offline unit testing without gz transport
+    Pose_V = None
+    GzNode = None
+
 from startover_empty.load_ontology import load_ewhr_world
 
-LASER_X = -0.032   # LiDAR offset on the Burger
+LASER_X = -0.032        # LiDAR offset on the Burger
+WORLD_POSE_TOPIC = '/world/delivery/pose/info'
+ACTOR_STALE_S = 1.5     # expire actor snapshot if Gazebo pose updates stop
+WORKER_FILTER_RADIUS = 0.22  # exclude worker footprint points from inanimate lane_blocked
 
 
 class SituationNode(Node):
@@ -31,14 +42,37 @@ class SituationNode(Node):
         self.scan = None
         self.facts = set()
         self.hits = {}             # situation -> consecutive scans seen
+        self.actors = {}           # Gazebo model name -> (x, y)
+        self.actors_mono_time = None
         self.last = None
 
         self.create_subscription(Odometry, '/odom', self.on_odom, 10)
         self.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
         self.create_subscription(String, '/ontology_state', self.on_state, 10)
         self.pub = self.create_publisher(String, '/active_situation', 10)
+        self._gz_node = None
+        if GzNode is not None and Pose_V is not None:
+            self._gz_node = GzNode()
+            if not self._gz_node.subscribe(Pose_V, WORLD_POSE_TOPIC, self.on_world_poses):
+                self.get_logger().warn(f'Failed to subscribe to Gazebo topic {WORLD_POSE_TOPIC}')
         self.create_timer(0.2, self.publish)
         self.get_logger().info(f'Checking for situations: {sorted(self.rules)}')
+
+    def on_world_poses(self, msg):
+        actors = {}
+        for p in msg.pose:
+            if p.name:
+                actors[p.name] = (float(p.position.x), float(p.position.y))
+        self.actors = actors
+        self.actors_mono_time = time.monotonic()
+
+    def current_actors(self):
+        if self.actors_mono_time is None or time.monotonic() - self.actors_mono_time > ACTOR_STALE_S:
+            return {}
+        return self.actors
+
+    def worker_positions(self):
+        return [pos for name, pos in self.current_actors().items() if name.startswith('worker')]
 
     def on_odom(self, msg):
         p, q = msg.pose.pose.position, msg.pose.pose.orientation
@@ -76,6 +110,12 @@ class SituationNode(Node):
         if rule['needs_gap_check']:
             x0 = max(x0, self.pose[0] + 0.1)
         inside = [(px, py) for px, py in self.scan if x0 <= px <= x1 and y0 <= py <= y1]
+        if not rule['needs_gap_check']:
+            workers = self.worker_positions()
+            if workers:
+                inside = [(px, py) for px, py in inside
+                          if all(math.hypot(px - wx, py - wy) > WORKER_FILTER_RADIUS
+                                 for wx, wy in workers)]
         if already:
             return len(inside) >= 3     # stays blocked while the object is still there
         if len(inside) < rule['min_points']:
@@ -102,6 +142,15 @@ class SituationNode(Node):
         if kind == 'at_point':
             p = self.layout[rule['point']]
             return math.hypot(self.pose[0] - p['x'], self.pose[1] - p['y']) < rule['radius']
+        if kind == 'actor_in_region':
+            x0, y0, x1, y1 = self.layout[rule['region']]
+            m = rule.get('margin', 0.0)
+            prefix = rule['actor_prefix']
+            return any(
+                x0 - m <= ax <= x1 + m and y0 - m <= ay <= y1 + m
+                for actor_name, (ax, ay) in self.current_actors().items()
+                if actor_name.startswith(prefix)
+            )
         raise ValueError(f'Unknown rule type {kind}')
 
     def publish(self):

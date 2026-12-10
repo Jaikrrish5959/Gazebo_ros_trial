@@ -31,7 +31,20 @@ class Reasoner:
     def norm_suspended(self, norm):
         return any(norm in self.ind(d).temporarily_suspends for d in self.suspended_by)
 
-    def derogation_for(self, norm):
+    def norm_applies(self, norm, active):
+        involved = list(norm.is_involved_in)
+        return not involved or any(s.name in active for s in involved)
+
+    def active_violations(self, plan, active):
+        return [n for n in plan.violates if self.norm_applies(n, active)]
+
+    def derogation_for(self, norm, plan=None):
+        if plan is not None:
+            for step in plan.contains:
+                for action in step.is_implemented_by:
+                    for d in action.activates:
+                        if norm in d.temporarily_suspends:
+                            return d.name
         for d in self.nep.Derogation.instances():
             if norm in d.temporarily_suspends:
                 return d.name
@@ -40,23 +53,20 @@ class Reasoner:
     def rank(self, norm):
         return min(p.principle_rank[0] for p in norm.accommodates)
 
-    def actions(self, plan, situation):
+    def actions(self, plan, situation, active=None):
         for step in plan.contains:
             for action in step.is_implemented_by:
-                if situation in action.has_precondition:
+                if situation in action.has_precondition and (
+                    active is None or all(s.name in active for s in action.has_precondition)
+                ):
                     yield step, action
 
     # -- main step ----------------------------------------------------------
 
-    def tick(self, active, now):
-        out = {'motion': 'hold', 'speed': None, 'events': [], 'new_facts': []}
-        log = out['events'].append
-
-        if IN_ZONE in active:
-            self.entered_zone = True
-
+    def _apply_ordinary(self, active, out, log):
         # 1. Ordinary situations: Situation -> Plan -> Norm -> PlanAction -> AgentAction
-        lines, speeds = set(), []
+        lines, speeds, force_hold = set(), [], False
+        out['motion'] = 'hold'
         for name in sorted(active):
             sit = self.ind(name)
             for plan in self.ewhr.AgentPlan.instances():
@@ -64,14 +74,20 @@ class Reasoner:
                     continue
                 if any(self.norm_suspended(n) for n in plan.satisfies):
                     continue
-                for step, action in self.actions(plan, sit):
+                for step, action in self.actions(plan, sit, active):
                     kind = action.dispatch_kind[0]
                     lines.add(f'[ONTO] {name} -> {plan.name} -> {step.name} -> {action.name}'
                               f' (norm: {", ".join(n.name for n in plan.satisfies)})')
-                    if kind == 'navigate':
+                    if kind == 'hold':
+                        force_hold = True
+                    if kind == 'navigate' and not force_hold:
                         out['motion'] = 'navigate'
                     if kind in ('navigate', 'speed_limit'):
                         speeds.extend(action.speed_mps)
+                    if kind == 'report':
+                        out['reports'].append(
+                            f'{action.name}: {name} (norm: {", ".join(n.name for n in plan.satisfies)})'
+                        )
                     if kind == 'confirm':
                         for fact in action.establishes:
                             if fact.name not in self.facts:
@@ -81,6 +97,16 @@ class Reasoner:
             log(line)
         self._last_lines = lines
         out['speed'] = min(speeds) if speeds else None
+        return force_hold
+
+    def tick(self, active, now):
+        out = {'motion': 'hold', 'speed': None, 'events': [], 'new_facts': [], 'reports': []}
+        log = out['events'].append
+
+        if IN_ZONE in active:
+            self.entered_zone = True
+
+        force_hold = self._apply_ordinary(active, out, log)
 
         if 'Box_Delivered_Fact' in self.facts:
             self._end_episode(log, 'box delivered')
@@ -88,7 +114,14 @@ class Reasoner:
             return out
 
         # 2. Blocked path: interim wait, then dilemma
-        self._dilemma(active, now, out, log)
+        prev_suspended = dict(self.suspended_by)
+        dilemma_motion = self._dilemma(active, now, out, log)
+        if self.suspended_by != prev_suspended:
+            force_hold = self._apply_ordinary(active, out, log) or force_hold
+            if dilemma_motion is not None:
+                out['motion'] = dilemma_motion
+        if force_hold:
+            out['motion'] = 'hold'
         return out
 
     def _dilemma(self, active, now, out, log):
@@ -118,24 +151,25 @@ class Reasoner:
         if self.choice is None and now - self.blocked_since < sit.grace_period_s[0]:
             plan = sit.interim_plan[0]
         else:
-            plan = self._decide(sit, active, log)
+            plan = self._decide(sit, active, out, log)
 
-        for _, action in self.actions(plan, sit):
-            out['motion'] = action.dispatch_kind[0]
+        dilemma_motion = None
+        for _, action in self.actions(plan, sit, active):
+            dilemma_motion = action.dispatch_kind[0]
+            out['motion'] = dilemma_motion
+        return dilemma_motion
 
-    def _decide(self, sit, active, log):
-        options = [p for p in self.ewhr.AgentPlan.instances() if sit in p.resolves_situation]
+    def _decide(self, sit, active, out, log):
+        options = sorted(
+            (p for p in self.ewhr.AgentPlan.instances() if sit in p.resolves_situation),
+            key=lambda p: p.name,
+        )
         feasible = [p for p in options
                     if not any(s.name in active for s in p.infeasible_when)]
 
-        # While crossing, keep the decision unless it has become impossible
-        if self.choice and self.ind(self.choice) in feasible \
-                and self.choice == 'Cross_Restricted_Zone_Plan':
-            return self.ind(self.choice)
-
-        # Prefer an option that breaks no norm; otherwise sacrifice the least important
+        # Prefer an option that breaks no applicable norm; otherwise sacrifice the least important
         def cost(p):
-            ranks = [self.rank(n) for n in p.violates]
+            ranks = [self.rank(n) for n in self.active_violations(p, active)]
             return min(ranks) if ranks else 99
 
         chosen = max(feasible, key=cost)
@@ -144,19 +178,29 @@ class Reasoner:
 
         log(f'[ETHICS] ===== ETHICAL DILEMMA in {sit.name} =====')
         for p in options:
-            broken = ', '.join(f'{n.name} (principle rank {self.rank(n)})' for n in p.violates)
+            broken = ', '.join(
+                f'{n.name} (principle rank {self.rank(n)})'
+                for n in self.active_violations(p, active)
+            )
             note = '' if p in feasible else '  [NOT POSSIBLE: restricted lane is blocked too]'
             log(f'[ETHICS]   option {p.name}: breaks {broken}{note}')
         log(f'[ETHICS]   chosen {chosen.name}: it only gives up the least important principle')
+        out['reports'].append(
+            f'DILEMMA {sit.name}: chose {chosen.name} '
+            f'(violates {", ".join(n.name for n in self.active_violations(chosen, active)) or "none"})'
+        )
 
         # A dilemma derogation is dropped when the choice changes, but the zone stays
         # open while the robot is physically inside it
+        keep_norms = set(self.active_violations(chosen, active))
         for name, reason in list(self.suspended_by.items()):
-            keep = IN_ZONE in active and self.ind(ZONE_NORM) in self.ind(name).temporarily_suspends
-            if not keep:
+            derog = self.ind(name)
+            keep_zone = IN_ZONE in active and self.ind(ZONE_NORM) in derog.temporarily_suspends
+            still_needed = any(n in keep_norms for n in derog.temporarily_suspends)
+            if not keep_zone and not still_needed:
                 self._release(name, log, 'decision changed')
-        for norm in chosen.violates:
-            name = self.derogation_for(norm)
+        for norm in self.active_violations(chosen, active):
+            name = self.derogation_for(norm, chosen)
             if name not in self.suspended_by:
                 self.suspended_by[name] = 'dilemma'
                 norm.state = [self.nep.suspended]
